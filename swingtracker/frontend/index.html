@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Swing Signal Tracker</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #f9f8f5; --surface: #ffffff; --border: rgba(0,0,0,0.1);
+      --text: #1a1a18; --muted: #73726c; --green: #1D9E75;
+      --red: #E24B4A; --blue: #378ADD; --radius: 10px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #1a1a18; --surface: #242420; --border: rgba(255,255,255,0.1); --text: #e8e6de; --muted: #888780; }
+    }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 2rem 1rem; }
+    h1 { font-size: 20px; font-weight: 600; margin-bottom: 0.25rem; }
+    h2 { font-size: 14px; font-weight: 600; margin-bottom: 0.75rem; }
+    .subtitle { color: var(--muted); font-size: 13px; margin-bottom: 1rem; }
+    .card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 1.25rem; margin-bottom: 1.25rem; }
+    textarea { width: 100%; min-height: 70px; font-family: ui-monospace, monospace; font-size: 12px; border: 0.5px solid var(--border); background: var(--bg); color: var(--text); border-radius: 6px; padding: 8px 10px; resize: vertical; }
+    label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+    input[type=text], input[type=number] { border: 0.5px solid var(--border); background: var(--bg); color: var(--text); border-radius: 6px; padding: 7px 10px; font-size: 14px; width: 100%; outline: none; }
+    input:focus { border-color: var(--blue); }
+    .btn { background: var(--text); color: var(--bg); border: none; border-radius: 6px; padding: 9px 22px; font-size: 14px; font-weight: 500; cursor: pointer; margin-top: 10px; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary { background: var(--bg); color: var(--text); border: 0.5px solid var(--border); }
+    .status { font-size: 13px; color: var(--muted); padding: 0.5rem 0; min-height: 20px; }
+    .status.error { color: var(--red); }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 1rem; }
+    .stat { background: var(--bg); border-radius: 8px; padding: 0.8rem; }
+    .stat-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-value { font-size: 18px; font-weight: 600; }
+    .up { color: var(--green); } .down { color: var(--red); } .neu { color: var(--text); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 10px; border-bottom: 0.5px solid var(--border); white-space: nowrap; }
+    td { padding: 7px 10px; border-bottom: 0.5px solid var(--border); white-space: nowrap; }
+    td.wrap-cell { white-space: normal; }
+    tr:last-child td { border-bottom: none; }
+    .empty-row td { color: var(--muted); text-align: center; padding: 1.2rem; white-space: normal; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; }
+    .badge-buy  { background: rgba(29,158,117,0.12); color: var(--green); }
+    .badge-sell { background: rgba(226,74,74,0.12); color: var(--red); }
+    .badge-hold { background: rgba(0,0,0,0.06); color: var(--muted); }
+    .badge-open { background: rgba(55,138,221,0.12); color: var(--blue); }
+    .badge-target_hit { background: rgba(29,158,117,0.12); color: var(--green); }
+    .badge-stop_hit { background: rgba(226,74,74,0.12); color: var(--red); }
+    .badge-closed { background: rgba(0,0,0,0.06); color: var(--muted); }
+    .close-btn { font-size: 11px; padding: 3px 10px; border-radius: 4px; cursor: pointer; border: 0.5px solid var(--border); background: var(--bg); color: var(--text); }
+    .table-wrap { overflow-x: auto; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 1rem; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .divider { border: none; border-top: 0.5px solid var(--border); margin: 1rem 0; }
+    a { color: var(--blue); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Live swing signal tracker</h1>
+  <p class="subtitle">Scans ChartLink in real time, gets an AI signal for each match, and tracks paper P&L. No real orders are placed.</p>
+
+  <!-- Scanner -->
+  <div class="card">
+    <label for="scanClause">ChartLink scan clause</label>
+    <textarea id="scanClause"></textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="scanBtn" onclick="runScan()">Run scan now</button>
+      <button class="btn btn-secondary" onclick="loadPositions()">Refresh positions</button>
+    </div>
+    <div id="scanStatus" class="status"></div>
+  </div>
+
+  <!-- Summary -->
+  <div class="card">
+    <h2>Portfolio summary</h2>
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat"><div class="stat-label">Open positions</div><div class="stat-value neu">—</div></div>
+      <div class="stat"><div class="stat-label">Closed trades</div><div class="stat-value neu">—</div></div>
+      <div class="stat"><div class="stat-label">Win rate</div><div class="stat-value neu">—</div></div>
+      <div class="stat"><div class="stat-label">Avg realized P&L</div><div class="stat-value neu">—</div></div>
+      <div class="stat"><div class="stat-label">Avg open P&L</div><div class="stat-value neu">—</div></div>
+    </div>
+  </div>
+
+  <!-- Scan results -->
+  <div class="card">
+    <h2>Latest scan results</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Symbol</th><th>Price</th><th>Signal</th><th>Confidence</th><th>Rationale</th><th>Logged</th></tr></thead>
+        <tbody id="scanBody"><tr class="empty-row"><td colspan="6">Run a scan to see results here.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Open positions -->
+  <div class="card">
+    <h2>Open positions</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Symbol</th><th>Entry</th><th>Stop loss</th><th>Target</th><th>Live price</th><th>P&L</th><th>Scanned at</th><th></th></tr></thead>
+        <tbody id="openBody"><tr class="empty-row"><td colspan="8">No open positions yet.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Closed positions -->
+  <div class="card">
+    <h2>Closed positions</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Symbol</th><th>Entry</th><th>Exit</th><th>P&L</th><th>Status</th><th>Exit time</th></tr></thead>
+        <tbody id="closedBody"><tr class="empty-row"><td colspan="6">No closed positions yet.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Trade setup checker -->
+  <div class="card">
+    <h2>Trade setup checker</h2>
+    <p class="subtitle">Enter levels from any chart to get a GO / REVIEW verdict before trading.</p>
+    <div class="form-grid">
+      <div class="field"><label>Stock symbol</label><input id="tcSymbol" type="text" placeholder="e.g. RELIANCE" /></div>
+      <div class="field"><label>Entry price</label><input id="tcEntry" type="number" step="0.05" placeholder="0.00" /></div>
+      <div class="field"><label>Stop loss</label><input id="tcSL" type="number" step="0.05" placeholder="0.00" /></div>
+      <div class="field"><label>Target 1</label><input id="tcT1" type="number" step="0.05" placeholder="0.00" /></div>
+      <div class="field"><label>Target 2</label><input id="tcT2" type="number" step="0.05" placeholder="0.00" /></div>
+    </div>
+    <button class="btn" onclick="checkTrade()">Check setup</button>
+    <div id="tcResult" style="margin-top:1rem"></div>
+  </div>
+</div>
+
+<script>
+// ── Helpers ──────────────────────────────────────────────────────────────
+function fmt(n, dec=2) {
+  if (n === null || n === undefined) return '—';
+  return Number(n).toLocaleString('en-IN', {maximumFractionDigits: dec});
+}
+function pnlClass(pct) {
+  if (pct === null || pct === undefined) return 'neu';
+  return pct >= 0 ? 'up' : 'down';
+}
+function pnlStr(pct) {
+  if (pct === null || pct === undefined) return '—';
+  return (pct >= 0 ? '+' : '') + pct + '%';
+}
+function setStatus(id, msg, err=false) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = 'status' + (err ? ' error' : '');
+}
+
+// Safe fetch — returns {ok, data, error}
+async function safeFetch(url, options={}) {
+  try {
+    const res = await fetch(url, options);
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch { data = { detail: text.slice(0, 200) }; }
+    if (!res.ok) return { ok: false, error: data.detail || `Server error ${res.status}` };
+    return { ok: true, data };
+  } catch(e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────
+async function init() {
+  const r = await safeFetch('/default-scan');
+  if (r.ok) document.getElementById('scanClause').value = r.data.scan_clause;
+  loadPositions();
+}
+
+// ── Scanner ───────────────────────────────────────────────────────────────
+async function runScan() {
+  const btn = document.getElementById('scanBtn');
+  btn.disabled = true;
+  setStatus('scanStatus', 'Scanning ChartLink and getting AI signals… this can take a moment.');
+
+  const r = await safeFetch('/scan', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ scan_clause: document.getElementById('scanClause').value })
+  });
+
+  if (!r.ok) {
+    setStatus('scanStatus', r.error, true);
+  } else {
+    setStatus('scanStatus', `Scan complete — ${r.data.matches} stocks matched, ${r.data.signals.length} signals generated.`);
+    renderScan(r.data.signals);
+    loadPositions();
+  }
+  btn.disabled = false;
+}
+
+function renderScan(signals) {
+  const body = document.getElementById('scanBody');
+  if (!signals || !signals.length) {
+    body.innerHTML = '<tr class="empty-row"><td colspan="6">No stocks matched this scan right now.</td></tr>';
+    return;
+  }
+  body.innerHTML = signals.map(s => `
+    <tr>
+      <td>${s.symbol}</td>
+      <td>${fmt(s.price)}</td>
+      <td><span class="badge badge-${s.action.toLowerCase()}">${s.action}</span></td>
+      <td>${Math.round(s.confidence * 100)}%</td>
+      <td class="wrap-cell" style="color:var(--muted);max-width:300px">${s.rationale}</td>
+      <td>${s.logged ? '✅ logged' : '—'}</td>
+    </tr>`).join('');
+}
+
+// ── Positions ─────────────────────────────────────────────────────────────
+async function loadPositions() {
+  const r = await safeFetch('/positions');
+  if (!r.ok) { setStatus('scanStatus', r.error, true); return; }
+
+  const { open_positions, closed_positions, summary } = r.data;
+
+  // Compute avg open P&L from live data
+  const withPnl = open_positions.filter(p => p.pnl_pct !== null);
+  summary.avg_open_pnl_pct = withPnl.length
+    ? Math.round(withPnl.reduce((s, p) => s + p.pnl_pct, 0) / withPnl.length * 100) / 100
+    : null;
+
+  renderSummary(summary);
+  renderOpen(open_positions);
+  renderClosed(closed_positions);
+}
+
+function renderSummary(s) {
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat"><div class="stat-label">Open positions</div><div class="stat-value neu">${s.open_count}</div></div>
+    <div class="stat"><div class="stat-label">Closed trades</div><div class="stat-value neu">${s.closed_count}</div></div>
+    <div class="stat"><div class="stat-label">Win rate</div><div class="stat-value ${s.win_rate_pct >= 50 ? 'up' : 'down'}">${s.win_rate_pct}%</div></div>
+    <div class="stat"><div class="stat-label">Avg realized P&L</div><div class="stat-value ${pnlClass(s.avg_realized_pnl_pct)}">${pnlStr(s.avg_realized_pnl_pct)}</div></div>
+    <div class="stat"><div class="stat-label">Avg open P&L</div><div class="stat-value ${pnlClass(s.avg_open_pnl_pct)}">${pnlStr(s.avg_open_pnl_pct)}</div></div>
+  `;
+}
+
+function renderOpen(rows) {
+  const body = document.getElementById('openBody');
+  if (!rows || !rows.length) {
+    body.innerHTML = '<tr class="empty-row"><td colspan="8">No open positions yet. Run a scan above.</td></tr>';
+    return;
+  }
+  body.innerHTML = rows.map(r => `
+    <tr>
+      <td>${r.symbol}</td>
+      <td>${fmt(r.entry_price)}</td>
+      <td>${fmt(r.stop_loss)}</td>
+      <td>${fmt(r.target)}</td>
+      <td>${fmt(r.live_price)}</td>
+      <td class="${pnlClass(r.pnl_pct)}">${pnlStr(r.pnl_pct)}</td>
+      <td>${new Date(r.scanned_at).toLocaleString()}</td>
+      <td><button class="close-btn" onclick="closePosition(${r.id})">Close</button></td>
+    </tr>`).join('');
+}
+
+function renderClosed(rows) {
+  const body = document.getElementById('closedBody');
+  if (!rows || !rows.length) {
+    body.innerHTML = '<tr class="empty-row"><td colspan="6">No closed positions yet.</td></tr>';
+    return;
+  }
+  body.innerHTML = rows.map(r => `
+    <tr>
+      <td>${r.symbol}</td>
+      <td>${fmt(r.entry_price)}</td>
+      <td>${fmt(r.exit_price)}</td>
+      <td class="${pnlClass(r.pnl_pct)}">${pnlStr(r.pnl_pct)}</td>
+      <td><span class="badge badge-${r.status}">${r.status.replace('_', ' ')}</span></td>
+      <td>${r.exit_at ? new Date(r.exit_at).toLocaleString() : '—'}</td>
+    </tr>`).join('');
+}
+
+async function closePosition(id) {
+  const r = await safeFetch(`/positions/${id}/close`, { method: 'POST' });
+  if (!r.ok) { setStatus('scanStatus', r.error, true); return; }
+  loadPositions();
+}
+
+// ── Trade setup checker ───────────────────────────────────────────────────
+async function checkTrade() {
+  const symbol   = document.getElementById('tcSymbol').value.trim() || 'STOCK';
+  const entry    = parseFloat(document.getElementById('tcEntry').value);
+  const stop_loss= parseFloat(document.getElementById('tcSL').value);
+  const target1  = parseFloat(document.getElementById('tcT1').value);
+  const target2  = parseFloat(document.getElementById('tcT2').value);
+  const box      = document.getElementById('tcResult');
+
+  if ([entry, stop_loss, target1, target2].some(isNaN)) {
+    box.innerHTML = '<p style="color:var(--red)">Fill in all four price fields.</p>';
+    return;
+  }
+
+  const r = await safeFetch('/trade-check', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ symbol, entry, stop_loss, target1, target2 })
+  });
+
+  if (!r.ok) { box.innerHTML = `<p style="color:var(--red)">${r.error}</p>`; return; }
+
+  const d = r.data;
+  let html = `
+    <div class="stats-grid">
+      <div class="stat"><div class="stat-label">Risk per share</div><div class="stat-value neu">${d.risk_per_share}</div></div>
+      <div class="stat"><div class="stat-label">R:R (T1)</div><div class="stat-value ${d.rr_t1 >= 2 ? 'up' : 'down'}">${d.rr_t1}x</div></div>
+      <div class="stat"><div class="stat-label">R:R (T2)</div><div class="stat-value ${d.rr_t2 >= 3 ? 'up' : 'down'}">${d.rr_t2}x</div></div>
+      <div class="stat"><div class="stat-label">SL %</div><div class="stat-value ${d.sl_pct <= 8 ? 'up' : 'down'}">${d.sl_pct}%</div></div>
+    </div>
+    <p style="font-size:20px;font-weight:700;margin:1rem 0 0.5rem" class="${d.signal === 'GO' ? 'up' : 'down'}">${d.signal === 'GO' ? '✅ GO' : '⚠️ REVIEW'}</p>`;
+
+  if (d.signal === 'REVIEW') {
+    html += `<ul style="color:var(--muted);padding-left:1.2rem">` +
+      d.weak_points.map(w => `<li>${w}</li>`).join('') + `</ul>`;
+  } else {
+    html += `
+      <hr class="divider">
+      <p style="font-weight:600;margin-bottom:8px">Before trading — manual checks (3 min):</p>
+      <p style="color:var(--muted);margin-bottom:6px">
+        1. <strong>Earnings date</strong> — check
+        <a href="https://www.bseindia.com/corporates/Board_Meeting.html" target="_blank">BSE board meetings</a>.
+        Skip if results due within 5 trading days.
+      </p>
+      <p style="color:var(--muted)">
+        2. <strong>News</strong> — search <em>${d.symbol}</em> on
+        <a href="https://economictimes.indiatimes.com/markets/stocks" target="_blank">Economic Times</a> and
+        <a href="https://www.moneycontrol.com/news/business/stocks/" target="_blank">Moneycontrol</a>.
+        Skip on: earnings miss, CEO resignation, SEBI action, fraud, promoter selling, rating downgrade.
+      </p>`;
+  }
+
+  box.innerHTML = html;
+}
+
+init();
+</script>
+</body>
+</html>
